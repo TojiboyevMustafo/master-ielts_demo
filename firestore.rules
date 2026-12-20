@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Staff = a signed-in user that has a document in /admins. /admins can only be written with
+    // the Admin SDK (scripts/add-admin.mjs or the Firebase console), never from a client.
+    function isAdmin() {
+      return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Applications are created ONLY by the submitApplication Cloud Function (Admin SDK bypasses rules).
+    match /applications/{id} {
+      allow read: if isAdmin();
+      allow create, delete: if false;
+      allow update: if isAdmin()
+        && request.resource.data.status in ['New', 'Contacted', 'Accepted', 'Rejected']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusUpdatedAt', 'statusUpdatedBy']);
+    }
+
+    // Public content: anyone may read only published/active items; only staff may write.
+    match /courses/{id}       { allow read: if resource.data.published == true || isAdmin(); allow write: if isAdmin(); }
+    match /mentors/{id}       { allow read: if resource.data.published == true || isAdmin(); allow write: if isAdmin(); }
+    match /announcements/{id} { allow read: if resource.data.published == true || isAdmin(); allow write: if isAdmin(); }
+    match /branches/{id}      { allow read: if resource.data.active == true || isAdmin(); allow write: if isAdmin(); }
+
+    match /settings/{id} { allow read: if true; allow write: if isAdmin(); }
+
+    // Server-side duplicate-submission guard. No client access.
+    match /dedupe/{id} { allow read, write: if false; }
+  }
+}
